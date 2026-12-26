@@ -1128,6 +1128,13 @@
     '代理人……果然和你说的一样……',
     '虽然很可惜，但是开始吧。代理人，将【伞】的能力全部解放。'
   ]
+  function setTextInPlace(el, text) {
+    if (!el) return
+    var t = el.firstChild
+    while (t && t.nodeType !== 3) t = t.nextSibling
+    if (t && t.nodeValue !== text) t.nodeValue = text
+  }
+
   function composerSkin() {
     try {
       var quote = COMPOSER_LINES[Math.floor(Math.random() * COMPOSER_LINES.length)]
@@ -1135,7 +1142,11 @@
       for (var i = 0; i < nodes.length; i += 1) {
         var v = (nodes[i].textContent || '').trim()
         if (/^描述你想要构建的内容/.test(v) || /^发消息或创建任务/.test(v)) {
-          nodes[i].textContent = quote
+          // Mutate the text node in place: `textContent =` replaces React's
+          // child node with a new one, so the next host update (sending a
+          // message) fails on removeChild and takes the composer tree down
+          // with it (input box disappears until restart) on DSH 0.3.
+          setTextInPlace(nodes[i], quote)
         }
       }
       var editables = doc.querySelectorAll('[data-placeholder]')
