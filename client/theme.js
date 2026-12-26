@@ -1130,8 +1130,13 @@
   ]
   function setTextInPlace(el, text) {
     if (!el) return
-    var t = el.firstChild
-    while (t && t.nodeType !== 3) t = t.nextSibling
+    // DSH 0.3 renders the hint inside the slot anchor
+    // (<span data-plugin data-slot="conversation.input.placeholder">), so the
+    // host text node is a descendant rather than always a direct child of
+    // [data-composer-placeholder]. Walk to it and mutate it in place.
+    var walker = doc.createTreeWalker(el, 4)
+    var t = walker.nextNode()
+    while (t && !(t.nodeValue || '').trim()) t = walker.nextNode()
     if (t && t.nodeValue !== text) t.nodeValue = text
   }
 
@@ -1210,6 +1215,27 @@
         if (!doc.querySelector('.sf-brand')) decorateBrand()
       }, 800)
     }
+    // React updates the placeholder text in place (characterData), not via a
+    // childList change. Watch that separately so the next host hint cannot
+    // overwrite our quote for good on DSH 0.3 (0.3.1 regression).
+    try {
+      var composerTextTimer = null
+      var composerTextObserver = new MutationObserver(function (records) {
+        for (var r = 0; r < records.length; r += 1) {
+          var target = records[r].target
+          var owner = target.nodeType === 3 ? target.parentNode : target
+          if (!owner || !owner.closest || !owner.closest('[data-composer-placeholder]')) continue
+          if (composerTextTimer !== null) return
+          composerTextTimer = window.setTimeout(function () {
+            composerTextTimer = null
+            composerSkin()
+          }, 80)
+          return
+        }
+      })
+      composerTextObserver.observe(doc.body, { characterData: true, subtree: true })
+      window.__dshSfTheme.composerTextObserver = composerTextObserver
+    } catch (e) { /* cosmetic */ }
   }
 
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot)
