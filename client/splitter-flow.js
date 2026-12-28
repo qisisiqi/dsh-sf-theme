@@ -33,7 +33,7 @@
 
   function now() { return (window.performance && performance.now) ? performance.now() : Date.now() }
   function handles() { return document.querySelectorAll(SEL) }
-  function headerEls() { return document.querySelectorAll("[data-slot='conversation.header'] header, header[data-window-drag]") }
+  function headerEls() { return document.querySelectorAll("[data-slot='conversation.header'] header, header[data-window-drag]:not([class*='pageHead']), [data-plugin-panel] [data-plugin-bar]") }
 
   function mode() {
     try {
@@ -173,18 +173,27 @@
     el.style.removeProperty(VAR)
   }, { passive: true })
 
+  var scanTimer = 0
+  function scheduleScan() {
+    if (scanTimer) return
+    scanTimer = window.setTimeout(function () { scanTimer = 0; hostPathScan() }, 150)
+  }
+
   function boot() {
     hostPathScan()
     try {
-      var mo = new MutationObserver(function () { if (!window.__dshSfHandleFlow.host) scanAttrs() })
+      // Re-scan after SPA route changes (e.g. Plugins -> a page with no
+      // data-width-handle). Debounced so streaming DOM churn stays cheap.
+      var mo = new MutationObserver(function () { scheduleScan() })
       mo.observe(document.body, { childList: true, subtree: true })
       window.__dshSfHandleFlow.observer = mo
     } catch (e) { /* the interval below still covers new handles */ }
     try {
       document.addEventListener('click', function () {
         hostPathScan()
-        scanAttrs()
         if (!window.__dshSfHandleFlow.host) scanGeometry()
+        window.setTimeout(hostPathScan, 120)
+        window.setTimeout(hostPathScan, 450)
       }, true)
     } catch (e) {}
     try { document.addEventListener('sf-flow-update', restartFlow) } catch (e) {}
@@ -194,9 +203,28 @@
     tick()
   }
 
+  var lastGeometryScan = 0
+  var lastHadHost = null
+
   function hostPathScan() {
-    window.__dshSfHandleFlow.host = document.querySelectorAll(HOST).length > 0
-    if (!window.__dshSfHandleFlow.host) scanAttrs()
+    var hostNow = document.querySelectorAll(HOST).length > 0
+    window.__dshSfHandleFlow.host = hostNow
+    // A route change flips host<->not-host; drop the throttle so the new
+    // page's col-resize strips (e.g. the Plugins list/detail divider) are
+    // marked on first paint, not only after a click.
+    if (hostNow !== lastHadHost) { lastHadHost = hostNow; lastGeometryScan = 0 }
+    scanAttrs()
+    // Always run the geometry scan (throttled): on 0.4 the sidebar splitter
+    // and the Plugins list/detail divider are plain col-resize strips without
+    // data-width-handle or widthHandle. Do not skip just because another
+    // fallback strip was already marked.
+    try {
+      var t = now()
+      if (t - lastGeometryScan > 700) {
+        lastGeometryScan = t
+        scanGeometry()
+      }
+    } catch (e) {}
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot)

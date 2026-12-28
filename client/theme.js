@@ -968,6 +968,18 @@
   // appended below, and the host's home-whale canvas is replaced by a
   // ghost-crest breach (see .sf-breach in theme.css).
   var HERO_FROM = '探索未至之境'
+  // DSH 0.4's sign-in HeroGreeting can replace the hero headline with a
+  // time-of-day greeting (only on some seconds of the minute). All of them
+  // are our headline source; the stable headline slot fallback below covers
+  // any greeting we do not list here.
+  var HERO_GREETINGS = [
+    '一起探索智能的边界', '早上好，带着好奇心出发吧', '今天想创造什么？',
+    '开始深度求索吧', '欢迎回来，有新想法了吗？', '夜深了，在想什么？',
+    'Into the Unknown', 'Good morning, let curiosity lead the way',
+    'What do you want to create today?', 'Time for a deep dive',
+    'Welcome back, got a new idea?', "Let's explore the edges of intelligence",
+    "What's on your mind tonight?"
+  ]
   var HERO_TO = '算力重构 · 心智迭代'
   var HERO_BADGE_FROM = '预览版'
   var HERO_BADGE_TO = '指挥终端'
@@ -1038,21 +1050,41 @@
     try {
       var scope = doc.querySelector('[data-slot="conversation.hero.frame"]')
       if (!scope) return
-      var titleEl = null
-      if (window.NodeFilter) {
+      var titleEl = scope.querySelector('[data-sf-hero]')
+      if (!titleEl && window.NodeFilter) {
         var walker = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT, null)
         var node
         while ((node = walker.nextNode())) {
           var v = (node.nodeValue || '').trim()
-          if (v === HERO_FROM) {
-            node.nodeValue = (node.nodeValue || '').replace(HERO_FROM, HERO_TO)
+          if (v === HERO_TO || v === HERO_FROM || HERO_GREETINGS.indexOf(v) !== -1) {
             titleEl = node.parentElement
             break
           }
-          if (v === HERO_TO) { titleEl = node.parentElement; break }
+        }
+      }
+      if (!titleEl && window.NodeFilter) {
+        // DSH 0.4 account HeroGreeting may have already replaced the default
+        // headline before heroSkin runs. The headline hoc slot anchor is
+        // stable; take its first non-empty text node.
+        var hlSlot = scope.querySelector('[data-slot="conversation.hero.headline"]')
+        if (hlSlot) {
+          var hw = doc.createTreeWalker(hlSlot, NodeFilter.SHOW_TEXT, null)
+          var hn
+          while ((hn = hw.nextNode())) {
+            if ((hn.nodeValue || '').trim()) { titleEl = hn.parentElement; break }
+          }
         }
       }
       if (!titleEl) return
+      // Normalise whatever headline DSH currently shows (default, time-based
+      // greeting, or our own text) to the theme copy, editing the existing
+      // React text node in place.
+      if (window.NodeFilter) {
+        var titleWalker = doc.createTreeWalker(titleEl, NodeFilter.SHOW_TEXT, null)
+        var titleText = titleWalker.nextNode()
+        while (titleText && !(titleText.nodeValue || '').trim()) titleText = titleWalker.nextNode()
+        if (titleText && (titleText.nodeValue || '').trim() !== HERO_TO) titleText.nodeValue = HERO_TO
+      }
       titleEl.setAttribute('data-sf-hero', '1')
       if (titleEl.getAttribute('data-sf-hero-click') !== '1') {
         titleEl.setAttribute('data-sf-hero-click', '1')
@@ -1060,6 +1092,16 @@
       }
 
       var group = titleEl.parentElement
+      var brandSlot = scope.querySelector('[data-slot="conversation.hero.brand.mark"]')
+      if (brandSlot) {
+        // DSH 0.4 wraps the headline in the conversation.hero.headline hoc
+        // slot, so titleEl.parentElement is the slot anchor rather than the
+        // title group. Climb to the ancestor whose parent also holds the
+        // brand.mark slot (that parent is the real headline row).
+        var p = titleEl
+        while (p && p.parentElement && !p.parentElement.contains(brandSlot)) p = p.parentElement
+        if (p && p.parentElement && p.parentElement.contains(brandSlot)) group = p
+      }
       var headline = group && group.parentElement
       if (group) group.setAttribute('data-sf-hero-row', '1')
 
@@ -1224,13 +1266,22 @@
         for (var r = 0; r < records.length; r += 1) {
           var target = records[r].target
           var owner = target.nodeType === 3 ? target.parentNode : target
-          if (!owner || !owner.closest || !owner.closest('[data-composer-placeholder]')) continue
-          if (composerTextTimer !== null) return
-          composerTextTimer = window.setTimeout(function () {
-            composerTextTimer = null
-            composerSkin()
-          }, 80)
-          return
+          if (!owner || !owner.closest) continue
+          if (owner.closest('[data-composer-placeholder]')) {
+            if (composerTextTimer !== null) return
+            composerTextTimer = window.setTimeout(function () {
+              composerTextTimer = null
+              composerSkin()
+            }, 80)
+            return
+          }
+          // DSH 0.4's account HeroGreeting swaps the hero headline text in
+          // place (characterData) after sign-in. Re-skin it; otherwise the
+          // whale and the greeting come back and the crest disappears.
+          if (owner.closest('[data-sf-hero]') || owner.closest('[data-slot="conversation.hero.headline"]')) {
+            heroSkin()
+            return
+          }
         }
       })
       composerTextObserver.observe(doc.body, { characterData: true, subtree: true })
